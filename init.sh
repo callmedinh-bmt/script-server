@@ -1,0 +1,108 @@
+#!/bin/bash
+set -euo pipefail
+
+IFS=$'\n\t'
+
+# Config
+
+ORACLE_JDK_DEB_URL="https://download.oracle.com/java/25/latest/jdk-25_linux-x64_bin.deb"
+
+GO_TGZ_URL="https://go.dev/dl/go1.25.3.linux-amd64.tar.gz"
+
+NVM_INSTALL_URL="https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh"
+
+# **Export config variables**
+
+export ORACLE_JDK_DEB_URL GO_TGZ_URL NVM_INSTALL_URL
+
+step() { printf "\n[%s] %s\n" "$(date +'%H:%M:%S')" "$1"; }
+
+fail() { echo "Error at line $1"; exit 1; }
+
+trap 'fail $LINENO' ERR
+
+# --- Define functions for parallel setup ---
+install_jdk() {
+    step "Start: Installing Oracle JDK 25"
+    wget -q "${ORACLE_JDK_DEB_URL}" -O /tmp/jdk-25.deb
+    sudo apt install -y /tmp/jdk-25.deb
+    rm -f /tmp/jdk-25.deb
+    step "Done: Oracle JDK 25"
+}
+
+install_go() {
+    step "Start: Installing Go 1.25.3"
+    wget -q "${GO_TGZ_URL}" -O /tmp/go.tgz
+    sudo rm -rf /usr/local/go
+    sudo tar -C /usr/local -xzf /tmp/go.tgz
+    rm -f /tmp/go.tgz
+    if ! grep -q "/usr/local/go/bin" ~/.bashrc; then
+      echo 'export PATH=$PATH:/usr/local/go/bin' >> ~/.bashrc
+    fi
+    step "Done: Go 1.25.3"
+}
+
+install_nvm_node() {
+    step "Start: Installing nvm & Node.js 24"
+    curl -fsSL "${NVM_INSTALL_URL}" | bash
+    # Activate nvm immediately in this sub-shell to install node
+    export NVM_DIR="$HOME/.nvm"
+    # shellcheck disable=SC1091
+    [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+    nvm install 24
+    step "Done: nvm & Node.js 24"
+}
+
+install_docker() {
+
+    step "Start: Installing Docker Engine"
+    sudo mkdir -p /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+    sudo apt update
+    sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    sudo usermod -aG docker "$USER"
+    step "Done: Docker Engine"
+}
+
+# **Export the step function AND all install functions**
+
+export -f step
+export -f install_jdk
+export -f install_go
+export -f install_nvm_node
+export -f install_docker
+
+# --- Execution ---
+
+step "[1/4] Update system"
+sudo apt update && sudo apt upgrade -y
+
+step "[2/4] Install base tools (including 'parallel' and 'groovy')"
+sudo apt install -y python3 python3-pip curl wget tar ca-certificates gnupg lsb-release parallel groovy
+
+step "[3/4] Run parallel installations (JDK, Go, NVM+Node, Docker)"
+# --halt now,fail=1: If one job fails, stop all immediately
+parallel --bar --jobs 4 --halt now,fail=1 ::: \
+  install_jdk \
+  install_go \
+  install_nvm_node \
+  install_docker
+
+step "[4/4] Show versions"
+# **Re-activate environment variables for the current shell**
+# (Since parallel runs functions in sub-shells, the main shell needs to re-source)
+export PATH=$PATH:/usr/local/go/bin
+export NVM_DIR="$HOME/.nvm"
+# shellcheck disable=SC1091
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+echo "Java:   $(java -version 2>&1 | head -n1)"
+echo "Go:     $(go version)"
+echo "Groovy: $(command -v groovy &>/dev/null && groovy --version | head -n1 || echo 'Not found')"
+echo "Python: $(python3 --version)"
+echo "Pip:    $(pip3 --version)"
+# Ensure nvm is sourced to find node
+echo "Node:   $(command -v node &>/dev/null && node -v || echo 'Not found (run: source ~/.nvm/nvm.sh)')"
+echo "NPM:    $(command -v npm &>/dev/null && npm -v || echo 'Not found')"
+echo "Docker: $(docker --version)"
+echo -e "\nNote: re-login or run 'newgrp docker' to use Docker without sudo."

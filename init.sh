@@ -21,8 +21,12 @@ fail() { echo "Error at line $1"; exit 1; }
 
 trap 'fail $LINENO' ERR
 
-# --- Define functions for parallel setup ---
+# --- Define installation functions ---
 install_jdk() {
+    if command -v java >/dev/null 2>&1 && java -version 2>&1 | grep -q '25'; then
+        step "Skip: Oracle JDK 25 is already installed"
+        return
+    fi
     step "Start: Installing Oracle JDK 25"
     wget -q "${ORACLE_JDK_DEB_URL}" -O /tmp/jdk-25.deb
     sudo apt install -y /tmp/jdk-25.deb
@@ -31,6 +35,10 @@ install_jdk() {
 }
 
 install_go() {
+    if command -v go >/dev/null 2>&1 && go version | grep -q 'go1.25.3'; then
+        step "Skip: Go 1.25.3 is already installed"
+        return
+    fi
     step "Start: Installing Go 1.25.3"
     wget -q "${GO_TGZ_URL}" -O /tmp/go.tgz
     sudo rm -rf /usr/local/go
@@ -43,6 +51,13 @@ install_go() {
 }
 
 install_nvm_node() {
+    export NVM_DIR="$HOME/.nvm"
+    # shellcheck disable=SC1091
+    [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+    if command -v nvm >/dev/null 2>&1 && nvm ls 24 2>/dev/null | grep -Eq 'v24\.'; then
+        step "Skip: nvm and Node.js 24 are already installed"
+        return
+    fi
     step "Start: Installing nvm & Node.js 24"
     curl -fsSL "${NVM_INSTALL_URL}" | bash
     # Activate nvm immediately in this sub-shell to install node
@@ -54,7 +69,10 @@ install_nvm_node() {
 }
 
 install_docker() {
-
+    if command -v docker >/dev/null 2>&1; then
+        step "Skip: Docker is already installed"
+        return
+    fi
     step "Start: Installing Docker Engine"
     sudo mkdir -p /etc/apt/keyrings
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
@@ -65,33 +83,22 @@ install_docker() {
     step "Done: Docker Engine"
 }
 
-# **Export the step function AND all install functions**
-
-export -f step
-export -f install_jdk
-export -f install_go
-export -f install_nvm_node
-export -f install_docker
-
 # --- Execution ---
 
 step "[1/4] Update system"
 sudo apt update && sudo apt upgrade -y
 
-step "[2/4] Install base tools (including 'parallel' and 'groovy')"
-sudo apt install -y python3 python3-pip curl wget tar ca-certificates gnupg lsb-release parallel groovy
+step "[2/4] Install base tools and Groovy"
+sudo apt install -y python3 python3-pip curl wget tar ca-certificates gnupg lsb-release groovy
 
-step "[3/4] Run parallel installations (JDK, Go, NVM+Node, Docker)"
-# --halt now,fail=1: If one job fails, stop all immediately
-parallel --bar --jobs 4 --halt now,fail=1 ::: \
-  install_jdk \
-  install_go \
-  install_nvm_node \
-  install_docker
+step "[3/4] Install JDK, Go, nvm+Node, and Docker sequentially (skip installed versions)"
+install_jdk
+install_go
+install_nvm_node
+install_docker
 
 step "[4/4] Show versions"
-# **Re-activate environment variables for the current shell**
-# (Since parallel runs functions in sub-shells, the main shell needs to re-source)
+# **Activate environment variables for the current shell**
 export PATH=$PATH:/usr/local/go/bin
 export NVM_DIR="$HOME/.nvm"
 # shellcheck disable=SC1091

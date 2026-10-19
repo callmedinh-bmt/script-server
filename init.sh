@@ -15,9 +15,15 @@ NVM_INSTALL_URL="https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh
 
 export ORACLE_JDK_DEB_URL GO_TGZ_URL NVM_INSTALL_URL
 
-step() { printf "\n[%s] %s\n" "$(date +'%H:%M:%S')" "$1"; }
+GREEN='\033[0;32m'
+RED='\033[0;31m'
+YELLOW='\033[0;33m'
+RESET='\033[0m'
 
-fail() { echo "Error at line $1"; exit 1; }
+step() { printf '%b[INFO] %s%b\n' "$GREEN" "$1" "$RESET"; }
+warn() { printf '%b[WARN] %s%b\n' "$YELLOW" "$1" "$RESET"; }
+
+fail() { printf '%b[ERROR] Error at line %s%b\n' "$RED" "$1" "$RESET" >&2; exit 1; }
 
 trap 'fail $LINENO' ERR
 
@@ -103,13 +109,13 @@ export PATH=$PATH:/usr/local/go/bin
 export NVM_DIR="$HOME/.nvm"
 # shellcheck disable=SC1091
 [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
-echo "Java:   $(java -version 2>&1 | head -n1)"
-echo "Go:     $(go version)"
-echo "Groovy: $(command -v groovy &>/dev/null && groovy --version | head -n1 || echo 'Not found')"
-echo "Python: $(python3 --version)"
-echo "Pip:    $(pip3 --version)"
+step "Java:   $(java -version 2>&1 | head -n1)"
+step "Go:     $(go version)"
+step "Groovy: $(command -v groovy &>/dev/null && groovy --version | head -n1 || echo 'Not found')"
+step "Python: $(python3 --version)"
+step "Pip:    $(pip3 --version)"
 # Ensure nvm is sourced to find node
-echo "Node:   $(command -v node &>/dev/null && node -v || echo 'Not found (run: source ~/.nvm/nvm.sh)')"
-echo "NPM:    $(command -v npm &>/dev/null && npm -v || echo 'Not found')"
-echo "Docker: $(docker --version)"
-echo -e "\nNote: re-login or run 'newgrp docker' to use Docker without sudo."
+step "Node:   $(command -v node &>/dev/null && node -v || echo 'Not found (run: source ~/.nvm/nvm.sh)')"
+step "NPM:    $(command -v npm &>/dev/null && npm -v || echo 'Not found')"
+step "Docker: $(docker --version)"
+warn "Re-login or run 'newgrp docker' to use Docker without sudo."
